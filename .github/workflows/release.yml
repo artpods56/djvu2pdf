@@ -89,6 +89,25 @@ jobs:
           choco install djvu-libre pkgconfig -y
           refreshenv
 
+      # 3. Explicitly find the DjVuLibre config and set PKG_CONFIG_PATH
+      - name: Configure PKG_CONFIG_PATH for DjVuLibre
+        shell: pwsh
+        run: |
+          echo "Searching for ddjvuapi.pc..."
+          # Chocolatey installs package contents to C:\ProgramData\chocolatey\lib
+          $searchPaths = "C:\ProgramData\chocolatey\lib", "C:\Program Files", "C:\Program Files (x86)"
+          $pkgConfigFile = Get-ChildItem -Path $searchPaths -Recurse -Filter "ddjvuapi.pc" -ErrorAction SilentlyContinue | Select-Object -First 1
+
+          if ($pkgConfigFile) {
+            $pkgConfigDir = Split-Path $pkgConfigFile.FullName
+            echo "Found ddjvuapi.pc in: $pkgConfigDir"
+            echo "Setting PKG_CONFIG_PATH for subsequent steps."
+            echo "PKG_CONFIG_PATH=$pkgConfigDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } else {
+            echo "FATAL: ddjvuapi.pc not found in any standard locations!"
+            exit 1
+          }
+
       - name: Install dependencies
         run: |
           uv venv
