@@ -86,7 +86,7 @@ jobs:
 
       - name: Install DjVuLibre
         run: |
-          choco install djvulibre -y
+          choco install djvu-libre -y
 
       - name: Install dependencies
         run: |
