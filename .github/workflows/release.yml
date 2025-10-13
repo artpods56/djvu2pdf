@@ -89,37 +89,44 @@ jobs:
           choco install djvu-libre pkgconfiglite -y
           refreshenv
 
-      - name: Set up pkg-config for DjVuLibre
+      # This is the new, comprehensive setup step
+      - name: Locate DjVuLibre and Set Build Environment
+        shell: pwsh
         run: |
-          mkdir C:\pkgconfig
-          echo "PKG_CONFIG_PATH=C:\pkgconfig" >> $GITHUB_ENV
-          
-          # Get short path to avoid spaces issues
-          $djvuPath = "C:\Program Files (x86)\DjVuLibre"
-          $fso = New-Object -ComObject Scripting.FileSystemObject
-          $shortPrefix = $fso.GetFolder($djvuPath).ShortPath
-          
-          # Create ddjvuapi.pc with short path
-          @"
-          prefix=$shortPrefix
-          exec_prefix=`${prefix}
-          includedir=`${prefix}/include
-          libdir=`${exec_prefix}/lib
+          echo "Searching for DjVuLibre installation..."
+          # Find the header file to reliably locate the installation root
+          $headerFile = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib" -Recurse -Filter "ddjvuapi.h" -ErrorAction SilentlyContinue | Select-Object -First 1
 
-          Name: ddjvuapi
-          Description: Public interface to DjVuLibre
-          Version: 3.5.28
-          Libs: -L`${libdir} -ldjvulibre
-          Cflags: -I`${includedir}
-          "@ | Out-File -FilePath C:\pkgconfig\ddjvuapi.pc -Encoding ascii
+          if (!$headerFile) {
+            echo "FATAL: Could not find ddjvuapi.h from the DjVuLibre installation."
+            exit 1
+          }
 
-      - name: Debug pkg-config setup
+          # Infer the main directories from the header file's location
+          $includeDir = Split-Path $headerFile.FullName
+          $installRoot = (Get-Item $includeDir).Parent.FullName
+          $libDir = Join-Path $installRoot "lib"
+          $binDir = Join-Path $installRoot "bin"
+          $pkgConfigDir = Join-Path $libDir "pkgconfig"
+
+          echo "Found DjVuLibre installation at: $installRoot"
+          echo "  - Include Dir: $includeDir"
+          echo "  - Lib Dir: $libDir"
+          echo "  - Bin Dir: $binDir"
+          echo "  - Pkg-Config Dir: $pkgConfigDir"
+
+          # Set all necessary environment variables for the rest of the job
+          echo "Setting PKG_CONFIG_PATH, INCLUDE, LIB, and updating PATH..."
+          echo "PKG_CONFIG_PATH=$pkgConfigDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          echo "INCLUDE=$includeDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          echo "LIB=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          echo $binDir | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Install dependencies
         run: |
-          echo "PKG_CONFIG_PATH: $env:PKG_CONFIG_PATH"
-          pkg-config --variable pc_path pkg-config
-          pkg-config --modversion ddjvuapi || echo "Failed to find ddjvuapi"
-          pkg-config --cflags ddjvuapi || echo "Failed cflags"
-          pkg-config --libs ddjvuapi || echo "Failed libs"
+          uv venv
+          .venv\Scripts\activate
+          uv sync
 
       - name: Install dependencies
         run: |
