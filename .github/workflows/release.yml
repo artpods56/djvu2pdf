@@ -86,8 +86,7 @@ jobs:
           
       - name: Install build tools and DjVuLibre
         run: |
-          choco install pkgconfig -y
-          choco install djvu-libre -y
+          choco install djvu-libre pkgconfig -y
           refreshenv
 
       - name: Install dependencies
