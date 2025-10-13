@@ -88,6 +88,7 @@ jobs:
         run: |
           choco install pkgconfig -y
           choco install djvu-libre -y
+          refreshenv
 
       - name: Install dependencies
         run: |
