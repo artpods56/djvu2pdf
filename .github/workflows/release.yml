@@ -86,21 +86,46 @@ jobs:
           
       - name: Install build tools and DjVuLibre
         run: |
-          choco install pkgconfig -y
-          choco install djvu-libre -y
+          choco install djvu-libre pkgconfiglite -y
           refreshenv
+
+      - name: Set up pkg-config for DjVuLibre
+        run: |
+          mkdir C:\pkgconfig
+          echo "PKG_CONFIG_PATH=C:\pkgconfig" >> $GITHUB_ENV
+          
+          # Get short path to avoid spaces issues
+          $djvuPath = "C:\Program Files (x86)\DjVuLibre"
+          $fso = New-Object -ComObject Scripting.FileSystemObject
+          $shortPrefix = $fso.GetFolder($djvuPath).ShortPath
+          
+          # Create ddjvuapi.pc with short path
+          @"
+          prefix=$shortPrefix
+          exec_prefix=`${prefix}
+          includedir=`${prefix}/include
+          libdir=`${exec_prefix}/lib
+
+          Name: ddjvuapi
+          Description: Public interface to DjVuLibre
+          Version: 3.5.28
+          Libs: -L`${libdir} -ldjvulibre
+          Cflags: -I`${includedir}
+          "@ | Out-File -FilePath C:\pkgconfig\ddjvuapi.pc -Encoding ascii
+
+      - name: Debug pkg-config setup
+        run: |
+          echo "PKG_CONFIG_PATH: $env:PKG_CONFIG_PATH"
+          pkg-config --variable pc_path pkg-config
+          pkg-config --modversion ddjvuapi || echo "Failed to find ddjvuapi"
+          pkg-config --cflags ddjvuapi || echo "Failed cflags"
+          pkg-config --libs ddjvuapi || echo "Failed libs"
 
       - name: Install dependencies
         run: |
           uv venv
           .venv\Scripts\activate
           uv sync
-
-      - name: Create __init__.py if missing
-        run: |
-          if (!(Test-Path "src/djvu2pdf/__init__.py")) {
-            New-Item -ItemType File -Path "src/djvu2pdf/__init__.py" -Force
-          }
 
       - name: Build Windows executable
         run: |
