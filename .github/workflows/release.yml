@@ -83,9 +83,10 @@ jobs:
         run: |
           irm https://astral.sh/uv/install.ps1 | iex
           echo "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Install DjVuLibre
+          
+      - name: Install build tools and DjVuLibre
         run: |
+          choco install pkgconfig -y
           choco install djvu-libre -y
 
       - name: Install dependencies
