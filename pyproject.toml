@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "djvulibre-python>=0.9.3",
     "pillow>=11.3.0",
+    "pyinstaller>=6.16.0",
     "pyside6>=6.9.3",
 ]
 
