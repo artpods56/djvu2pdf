@@ -74,70 +74,83 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python on Windows
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
 
-      - name: Install uv
+      - name: Install uv on Windows
         run: |
           irm https://astral.sh/uv/install.ps1 | iex
           echo "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          
-      - name: Install build tools and DjVuLibre
-        run: |
-          choco install djvu-libre pkgconfiglite -y
-          refreshenv
 
-      # This is the new, comprehensive setup step
-      - name: Locate DjVuLibre and Set Build Environment
+      # Step 1: Use WSL to build the difficult djvulibre-python wheel
+      - name: Build djvulibre-python wheel using WSL
         shell: pwsh
         run: |
-          echo "Searching for DjVuLibre installation..."
-          # Find the header file to reliably locate the installation root
-          $headerFile = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib" -Recurse -Filter "ddjvuapi.h" -ErrorAction SilentlyContinue | Select-Object -First 1
+          echo "Starting WSL build process..."
+          wsl -e bash -- << 'EOF'
+          set -e
+          echo "--- Updating WSL apt repositories ---"
+          sudo apt-get update -y
+          echo "--- Installing Linux build dependencies (libdjvulibre-dev) ---"
+          sudo apt-get install -y libdjvulibre-dev python3-dev build-essential
 
-          if (!$headerFile) {
-            echo "FATAL: Could not find ddjvuapi.h from the DjVuLibre installation."
-            exit 1
+          echo "--- Installing uv inside WSL ---"
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.cargo/bin:$PATH"
+
+          echo "--- Building python-djvulibre wheel ---"
+          # Create a directory to store the output wheel
+          mkdir -p wheels
+          # Use 'uv' to build the wheel without installing it
+          uv pip wheel --wheel-dir ./wheels djvulibre-python
+          
+          echo "--- WSL build complete. Wheel created. ---"
+          ls -R wheels
+          EOF
+
+      # Step 2: Copy the built wheel from the WSL filesystem to the Windows filesystem
+      - name: Copy wheel from WSL to Windows
+        shell: pwsh
+        run: |
+          echo "Copying wheel file..."
+          # The location of the project inside WSL is /mnt/c/Users/runneradmin/work/...
+          $wslPath = (wsl wslpath -a $pwd).Trim()
+          Copy-Item -Path "$wslPath\wheels\*.whl" -Destination "./"
+          echo "Wheel copied to Windows workspace:"
+          Get-ChildItem *.whl
+
+      # Step 3: Install dependencies on Windows, using our locally-built wheel
+      - name: Install dependencies on Windows
+        run: |
+          echo "Creating Windows virtual environment..."
+          uv venv
+          .venv\Scripts\activate
+          
+          echo "Installing the local djvulibre wheel..."
+          # Install the wheel file we built in WSL
+          uv pip install djvulibre_python-*.whl
+          
+          echo "Installing other dependencies..."
+          # Install the rest of the packages from your requirements file
+          uv sync
+          
+          echo "Verification: List installed packages"
+          uv pip list
+
+      - name: Create __init__.py if missing
+        run: |
+          if (!(Test-Path "src/djvu2pdf/__init__.py")) {
+            New-Item -ItemType File -Path "src/djvu2pdf/__init__.py" -Force
           }
 
-          # Infer the main directories from the header file's location
-          $includeDir = Split-Path $headerFile.FullName
-          $installRoot = (Get-Item $includeDir).Parent.FullName
-          $libDir = Join-Path $installRoot "lib"
-          $binDir = Join-Path $installRoot "bin"
-          $pkgConfigDir = Join-Path $libDir "pkgconfig"
-
-          echo "Found DjVuLibre installation at: $installRoot"
-          echo "  - Include Dir: $includeDir"
-          echo "  - Lib Dir: $libDir"
-          echo "  - Bin Dir: $binDir"
-          echo "  - Pkg-Config Dir: $pkgConfigDir"
-
-          # Set all necessary environment variables for the rest of the job
-          echo "Setting PKG_CONFIG_PATH, INCLUDE, LIB, and updating PATH..."
-          echo "PKG_CONFIG_PATH=$pkgConfigDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo "INCLUDE=$includeDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo "LIB=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo $binDir | Out-File -FilePath $env:GITHUB_PATH -Append
-
-      - name: Install dependencies
-        run: |
-          uv venv
-          .venv\Scripts\activate
-          uv sync
-
-      - name: Install dependencies
-        run: |
-          uv venv
-          .venv\Scripts\activate
-          uv sync
-
+      # Step 4: Run PyInstaller on Windows to create the .exe
       - name: Build Windows executable
         run: |
           .venv\Scripts\activate
           pyinstaller `
+            --noconfirm `
             --onedir `
             --windowed `
             --name "DJVU-to-PDF" `
